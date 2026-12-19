@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام جرد الكاميرات</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: 'Cairo', sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow">
+          📷
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold text-slate-900">نظام جرد الكاميرات</h1>
+          <div id="connStatus" class="text-xs font-semibold text-amber-600 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+            جاري الاتصال بالسحابة...
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="loadCameras()" class="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-sm font-semibold transition">
+          🔄 تحديث
+        </button>
+        <button onclick="exportToExcel()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+          📥 تصدير Excel
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="hidden bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm font-semibold"></div>
+
+    <!-- Stats Cards -->
+    <section class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+        <div class="text-xs text-slate-500 font-semibold">إجمالي الكاميرات</div>
+        <div id="statTotal" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 border border-emerald-200 shadow-sm">
+        <div class="text-xs text-emerald-600 font-semibold">شغالة</div>
+        <div id="statWorking" class="text-2xl font-extrabold text-emerald-700 mt-1">0</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 border border-red-200 shadow-sm">
+        <div class="text-xs text-red-600 font-semibold">عاطلة</div>
+        <div id="statBroken" class="text-2xl font-extrabold text-red-700 mt-1">0</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 border border-amber-200 shadow-sm">
+        <div class="text-xs text-amber-600 font-semibold">صيانة / غير متصلة</div>
+        <div id="statOther" class="text-2xl font-extrabold text-amber-700 mt-1">0</div>
+      </div>
+    </section>
+
+    <!-- Add / Edit Form -->
+    <section class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="formTitle" class="text-base font-extrabold text-slate-900">➕ إضافة كاميرا جديدة</h2>
+        <button id="cancelEditBtn" onclick="resetForm()" class="hidden text-xs font-bold text-slate-500 hover:text-slate-800">
+          إلغاء التعديل
+        </button>
+      </div>
+
+      <form id="cameraForm" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <input type="hidden" id="editId" />
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">اسم / رقم الكاميرا *</label>
+          <input type="text" id="camName" required placeholder="مثال: CAM-01 أو مدخل رئيسي"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">الموقع *</label>
+          <input type="text" id="camLocation" required list="locationsList" placeholder="مثال: البوابة الرئيسية"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <datalist id="locationsList"></datalist>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">الحالة *</label>
+          <select id="camStatus" required
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="شغالة">شغالة</option>
+            <option value="عاطلة">عاطلة</option>
+            <option value="تحتاج صيانة">تحتاج صيانة</option>
+            <option value="غير متصلة">غير متصلة</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">النوع / IP (اختياري)</label>
+          <input type="text" id="camTypeIp" placeholder="مثال: IP - 192.168.1.50"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div class="md:col-span-2 lg:col-span-2">
+          <label class="block text-xs font-bold text-slate-600 mb-1">ملاحظات (اختياري)</label>
+          <input type="text" id="camNotes" placeholder="أي تفاصيل إضافية..."
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+
+        <div class="md:col-span-2 lg:col-span-3 flex justify-end">
+          <button type="submit" id="submitBtn"
+            class="w-full md:w-auto px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow transition">
+            حفظ الكاميرا في السحابة
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Search & Filter -->
+    <section class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4">
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input type="text" id="searchInput" oninput="renderTable()" placeholder="🔍 بحث بالاسم، الموقع، IP، أو الملاحظات..."
+          class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <select id="filterStatus" onchange="renderTable()"
+          class="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="all">كل الحالات</option>
+          <option value="شغالة">شغالة</option>
+          <option value="عاطلة">عاطلة</option>
+          <option value="تحتاج صيانة">تحتاج صيانة</option>
+          <option value="غير متصلة">غير متصلة</option>
+        </select>
+      </div>
+
+      <!-- Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-right border-collapse">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+              <th class="p-3 font-bold">#</th>
+              <th class="p-3 font-bold">اسم الكاميرا</th>
+              <th class="p-3 font-bold">الموقع</th>
+              <th class="p-3 font-bold">الحالة</th>
+              <th class="p-3 font-bold">النوع / IP</th>
+              <th class="p-3 font-bold">ملاحظات</th>
+              <th class="p-3 font-bold text-center">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="camerasTableBody" class="divide-y divide-slate-100">
+            <tr>
+              <td colspan="7" class="p-6 text-center text-slate-400">جاري تحميل البيانات...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 left-4 hidden px-4 py-3 rounded-xl text-white text-sm font-bold shadow-lg z-50"></div>
+
+  <script>
+    const SUPABASE_URL = 'https://qqxkpwnhvevnobttusjp.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_KXLITcrEu9eDZ8GdcwiOdg_ijVszhlX';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let allCameras = [];
+
+    function showToast(msg, isError = false) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = `fixed bottom-4 left-4 px-4 py-3 rounded-xl text-white text-sm font-bold shadow-lg z-50 ${isError ? 'bg-red-600' : 'bg-emerald-600'}`;
+      setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    function setError(msg) {
+      const el = document.getElementById('errorBanner');
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function setStatus(ok, text) {
+      const el = document.getElementById('connStatus');
+      if (ok) {
+        el.className = 'text-xs font-semibold text-emerald-600 flex items-center gap-1.5';
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span>${text}`;
+      } else {
+        el.className = 'text-xs font-semibold text-red-600 flex items-center gap-1.5';
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span>${text}`;
+      }
+    }
+
+    function getStatusBadge(status) {
+      switch (status) {
+        case 'شغالة': return 'bg-emerald-100 text-emerald-700';
+        case 'عاطلة': return 'bg-red-100 text-red-700';
+        case 'تحتاج صيانة': return 'bg-amber-100 text-amber-700';
+        default: return 'bg-slate-200 text-slate-700';
+      }
+    }
+
+    async function loadCameras() {
+      try {
+        const { data, error } = await db
+          .from('cameras')
+          .select('*')
+          .order('id', { ascending: false });
+
+        if (error) throw error;
+
+        allCameras = data || [];
+        setStatus(true, 'متصل بالسحابة (Supabase)');
+        setError('');
+        updateStatsAndLocations();
+        renderTable();
+      } catch (err) {
+        console.error(err);
+        setStatus(false, 'تعذّر الاتصال');
+        setError(`خطأ في جلب البيانات من Supabase: ${err.message}. تأكد من تفعيل سياسة الوصول (RLS policy) لجدول cameras.`);
+      }
+    }
+
+    function updateStatsAndLocations() {
+      document.getElementById('statTotal').textContent = allCameras.length;
+      document.getElementById('statWorking').textContent = allCameras.filter(c => c.status === 'شغالة').length;
+      document.getElementById('statBroken').textContent = allCameras.filter(c => c.status === 'عاطلة').length;
+      document.getElementById('statOther').textContent = allCameras.filter(c => c.status !== 'شغالة' && c.status !== 'عاطلة').length;
+
+      const locations = [...new Set(allCameras.map(c => c.location).filter(Boolean))];
+      document.getElementById('locationsList').innerHTML = locations
+        .map(loc => `<option value="${escapeHtml(loc)}">`)
+        .join('');
+    }
+
+    function getFilteredCameras() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const status = document.getElementById('filterStatus').value;
+      return allCameras.filter(c => {
+        const matchStatus = status === 'all' || c.status === status;
+        const haystack = `${c.name || ''} ${c.location || ''} ${c.type_ip || ''} ${c.notes || ''}`.toLowerCase();
+        const matchSearch = !q || haystack.includes(q);
+        return matchStatus && matchSearch;
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('camerasTableBody');
+      const rows = getFilteredCameras();
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">لا توجد كاميرات مطابقة حالياً.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map((c, idx) => `
+        <tr class="hover:bg-slate-50 transition">
+          <td class="p-3 text-slate-400 font-semibold">${idx + 1}</td>
+          <td class="p-3 font-bold text-slate-900">${escapeHtml(c.name)}</td>
+          <td class="p-3 text-slate-700">${escapeHtml(c.location)}</td>
+          <td class="p-3">
+            <span class="px-2.5 py-1 rounded-full text-xs font-bold ${getStatusBadge(c.status)}">${escapeHtml(c.status)}</span>
+          </td>
+          <td class="p-3 text-slate-600 font-mono text-xs" dir="ltr">${escapeHtml(c.type_ip || '-')}</td>
+          <td class="p-3 text-slate-600">${escapeHtml(c.notes || '-')}</td>
+          <td class="p-3 text-center whitespace-nowrap">
+            <button onclick="startEdit(${c.id})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold ml-1">تعديل</button>
+            <button onclick="deleteCamera(${c.id})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold">حذف</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('cameraForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const editId = document.getElementById('editId').value;
+
+      const payload = {
+        name: document.getElementById('camName').value.trim(),
+        location: document.getElementById('camLocation').value.trim(),
+        status: document.getElementById('camStatus').value,
+        type_ip: document.getElementById('camTypeIp').value.trim(),
+        notes: document.getElementById('camNotes').value.trim(),
+      };
+
+      btn.disabled = true;
+      btn.textContent = 'جاري الحفظ...';
+
+      try {
+        if (editId) {
+          const { error } = await db.from('cameras').update(payload).eq('id', Number(editId));
+          if (error) throw error;
+          showToast('تم تحديث بيانات الكاميرا بنجاح ✅');
+        } else {
+          const { error } = await db.from('cameras').insert([payload]);
+          if (error) throw error;
+          showToast('تم حفظ الكاميرا في السحابة ✅');
+        }
+        resetForm();
+        await loadCameras();
+      } catch (err) {
+        console.error(err);
+        showToast(`فشل الحفظ: ${err.message}`, true);
+        setError(`تعذّر الحفظ في Supabase: ${err.message}. تأكد من سياسة RLS.`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = document.getElementById('editId').value ? 'تحديث البيانات' : 'حفظ الكاميرا في السحابة';
+      }
+    });
+
+    function startEdit(id) {
+      const cam = allCameras.find(c => c.id === id);
+      if (!cam) return;
+      document.getElementById('editId').value = cam.id;
+      document.getElementById('camName').value = cam.name || '';
+      document.getElementById('camLocation').value = cam.location || '';
+      document.getElementById('camStatus').value = cam.status || 'شغالة';
+      document.getElementById('camTypeIp').value = cam.type_ip || '';
+      document.getElementById('camNotes').value = cam.notes || '';
+      document.getElementById('formTitle').textContent = `✏️ تعديل الكاميرا: ${cam.name}`;
+      document.getElementById('submitBtn').textContent = 'تحديث البيانات';
+      document.getElementById('cancelEditBtn').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function resetForm() {
+      document.getElementById('cameraForm').reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('formTitle').textContent = '➕ إضافة كاميرا جديدة';
+      document.getElementById('submitBtn').textContent = 'حفظ الكاميرا في السحابة';
+      document.getElementById('cancelEditBtn').classList.add('hidden');
+    }
+
+    async function deleteCamera(id) {
+      if (!confirm('متأكد تريد حذف هذه الكاميرا من السحابة؟')) return;
+      try {
+        const { error } = await db.from('cameras').delete().eq('id', id);
+        if (error) throw error;
+        showToast('تم الحذف بنجاح');
+        await loadCameras();
+      } catch (err) {
+        console.error(err);
+        showToast(`فشل الحذف: ${err.message}`, true);
+      }
+    }
+
+    function exportToExcel() {
+      const rows = getFilteredCameras();
+      if (!rows.length) {
+        showToast('لا توجد بيانات لتصديرها', true);
+        return;
+      }
+
+      const sheetData = rows.map((c, i) => ({
+        'ت': i + 1,
+        'اسم الكاميرا': c.name || '',
+        'الموقع': c.location || '',
+        'الحالة': c.status || '',
+        'النوع / IP': c.type_ip || '',
+        'الملاحظات': c.notes || '',
+        'تاريخ الإضافة': c.created_at ? new Date(c.created_at).toLocaleString('ar-IQ') : ''
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(sheetData);
+      ws['!cols'] = [
+        { wch: 6 },
+        { wch: 22 },
+        { wch: 22 },
+        { wch: 16 },
+        { wch: 20 },
+        { wch: 30 },
+        { wch: 22 }
+      ];
+      ws['!views'] = [{ RTL: true }];
+
+      const wb = XLSX.utils.book_new();
+      wb.Workbook = { Views: [{ RTL: true }] };
+      XLSX.utils.book_append_sheet(wb, ws, 'جرد الكاميرات');
+
+      const today = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `جرد_الكاميرات_${today}.xlsx`);
+    }
+
+    loadCameras();
+  </script>
+</body>
+</html>
